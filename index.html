@@ -3,16 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Card maker</title>
-<meta name="claude:search" content="A trading card maker for children. Type in a card's name, types, attack, defense, move, ability and rarity, or have Claude suggest them; draw the picture on screen, add a photo of a drawing, or have Claude draw it. Saves the cards and makes an A4 PDF of real-size cards to print and cut out. Bright yellow page with a big live card. Also: creature card creator, monster card generator, printable card template.">
+<title>TCG Creator</title>
+<meta name="description" content="Make, draw and print your own trading cards.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffd52e">
+<meta name="apple-mobile-web-app-title" content="TCG Creator">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<main id="library">
+<main id="login" hidden>
+  <div class="hello">
+    <canvas id="login-card" width="630" height="880" aria-hidden="true"></canvas>
+    <form id="login-form">
+      <h1>TCG Creator</h1>
+      <div class="field"><label for="login-email">Email</label><input id="login-email" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="login-password">Password</label><input id="login-password" type="password" autocomplete="current-password" required></div>
+      <button id="login-go" class="main">Sign in</button>
+      <p id="login-note" role="status"></p>
+    </form>
+  </div>
+</main>
+
+<main id="library" hidden>
   <header>
-    <h1>My cards</h1>
+    <h1>TCG Creator</h1>
+    <button id="sign-out">Sign out</button>
     <button id="new" class="main">New card</button>
   </header>
   <p id="notice" role="status" hidden></p>
@@ -57,8 +76,8 @@
     </section>
     <form id="form" autocomplete="off">
       <div class="ideas ai">
-        <label for="f-idea">What's your idea? <small>You can leave this empty</small></label>
-        <textarea id="f-idea" rows="2" maxlength="300" placeholder="A shadow cat with fire for hair"></textarea>
+        <label for="f-idea">What's your idea? <small>Say what it looks like. No real names or addresses.</small></label>
+        <textarea id="f-idea" rows="2" maxlength="300" placeholder="A shadow monster with fire for hair and floating hands"></textarea>
         <div class="row">
           <button type="button" id="ai-fill" class="main">Fill in the empty bits</button>
           <button type="button" id="ai-all">Make up a whole new card</button>
@@ -126,15 +145,17 @@
   </div>
 </dialog>
 
-<dialog id="making" aria-label="Claude is drawing">
-  <canvas id="making-canvas" width="1140" height="920"></canvas>
-  <p id="making-text" role="status">Thinking about your picture…</p>
+<dialog id="making" aria-label="Making your picture">
+  <div class="egg" aria-hidden="true"></div>
+  <p role="status">Making your picture. This can take a minute or two…</p>
   <button id="making-stop">Stop</button>
 </dialog>
 
 <div id="toast" role="status" hidden><span></span><button hidden>Undo</button></div>
 
-<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
 <script src="card.js"></script>
 <script src="store.js"></script>
 <script src="draw.js"></script>

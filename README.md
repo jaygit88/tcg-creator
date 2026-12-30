@@ -1,32 +1,39 @@
-# Card maker
+# TCG Creator
 
 An app for making your own creature trading cards, on a phone, tablet or computer.
 
 - **Make a card:** name, picture, attack, defense, attack move, special ability, one or two of the 18 types, and rarity.
-- **Get ideas:** Claude can fill in the empty bits, suggest a new name, move or ability, or make up a whole card. Everything stays editable.
-- **Add a picture:** draw on screen, add a photo of a paper drawing (with shadow clean-up), or have Claude draw one.
+- **Get ideas:** AI can fill in the empty bits, suggest a new name, move or ability, or make up a whole card. Everything stays editable.
+- **Add a picture:** draw on screen, add a photo of a paper drawing (with shadow clean-up), or generate one from a description.
 - **Print:** pick cards and save an A4 PDF, nine to a page at 63 × 88 mm, with cutting guides. The picture box can be left empty to draw in by hand, and there is an ink-saving outline style and a blank template.
 
 ## How it runs
 
-It is a plain web page with no build step, hosted as a private Claude artifact. The artifact provides storage (`db` for cards, `assets` for pictures), Claude (`sample`) and saving the PDF (`downloads`). Opened anywhere else, it works for trying out, but nothing is saved and the Claude buttons are hidden.
+The page is plain HTML, CSS and JavaScript with no build step, served by GitHub Pages. Supabase holds the logins, cards and pictures, and runs the function that calls OpenAI.
 
 | File | What it does |
 | --- | --- |
 | `index.html`, `style.css` | The page |
+| `config.js` | Which Supabase project to use |
 | `card.js` | Types, rarities, the card template (sizes in mm) and the PDF |
-| `store.js` | Saving and loading. Replace this file to move to another backend |
-| `draw.js` | Drawing pad, photo fitting and clean-up, Claude's pictures |
+| `store.js` | Signing in, saving, loading and asking the AI |
+| `draw.js` | Drawing pad, photo fitting and clean-up, waiting for AI pictures |
 | `app.js` | The screens |
+| `supabase/migrations` | Tables, access rules, daily AI limits |
+| `supabase/functions/tcg-ai` | Calls OpenAI. The prompts and picture style are here |
+| `vendor` | jsPDF 2.5.2 and supabase-js 2.121.0 |
 
 To change the template, edit `BOX` in `card.js`. Preview, library and print all use it.
 
-Claude's pictures are SVG drawings, so they look like cartoons rather than paintings.
+## Setting up
 
-## Test
+1. Run the SQL in `supabase/migrations` and deploy the `tcg-ai` function.
+2. In Supabase, add a user under Authentication, then let them in: `insert into tcg.members select id from auth.users where email = '...';`
+3. Add an `OPENAI_API_KEY` secret under Edge Functions. Optional: `TCG_IMAGE_MODEL`, `TCG_IMAGE_QUALITY` (`low`, `medium`, `high`) and `TCG_TEXT_MODEL`.
 
-Needs Playwright and `jspdf@2.5.2`:
+Everyone in `tcg.members` shares one card collection. AI use is limited to 20 pictures and 100 ideas a day in `tcg_use_ai`.
 
-    JSPDF=node_modules/jspdf/dist/jspdf.umd.min.js OUT=/tmp node test/smoke.js
+## Tests
 
-Set `PHOTO=some.jpg` to test the photo step too.
+    node --experimental-strip-types test/ai.mjs
+    OUT=/tmp node test/smoke.js      # needs Playwright; PHOTO=some.jpg also tests the photo step

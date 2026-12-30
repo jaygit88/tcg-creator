@@ -1,71 +1,113 @@
-// Where cards live. On claude.ai this is the page's own database and file store, so every device sees the same cards.
-// Anywhere else it falls back to memory, which is only good for trying the app out.
-// To move the app to another backend, replace this file: the rest of the app only uses `store`.
+// Everything that talks to Supabase: signing in, cards, pictures and the AI helper. The rest of the app only uses `store`.
+const BUCKET = 'tcg-pictures', NUMS = { createdAt: 'created_at', updatedAt: 'updated_at' };
+const sb = supabase.createClient(CONFIG.url, CONFIG.key, { auth: { storageKey: 'tcg-creator' } });
 
 const store = {
-  saves: false, sample: null, downloads: null, db: null, assets: null, mem: new Map(), pics: new Map(),
+  cards: new Map(), pics: new Map(), writes: 0, loading: null, live: null,
 
-  async start(onCards, onProblem) {
-    const use = async n => { try { return await window.claude?.use(n) ?? null; } catch { return null; } };
-    use('sample').then(s => { this.sample = s; document.body.classList.toggle('no-ai', !s); document.querySelectorAll('.ai').forEach(e => e.hidden = !s); });
-    use('downloads').then(d => this.downloads = d);
-    use('assets').then(a => this.assets = a);
-    const timer = setTimeout(() => onProblem("Your cards are taking a while to load. Check the internet connection."), 10000);
-    this.db = await use('db');
-    if (!this.db) {
-      clearTimeout(timer);
-      onProblem("Cards can't be saved here. Open this page while signed in to Claude to keep them.");
-      this.changed = () => onCards([...this.mem].map(([id, c]) => ({ id, ...c })));
-      return this.changed();
-    }
-    this.saves = true;
-    this.db.collection('cards').onSnapshot(snap => {
-      if (snap.metadata.fromCache && snap.empty) return;
-      if (!snap.metadata.fromCache) { clearTimeout(timer); onProblem(''); }
-      onCards(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-    }, () => { clearTimeout(timer); onProblem("Your cards can't be reached right now. Close this page and open it again."); });
+  // onWho(state) gets 'out', 'stranger' (signed in but not on the list) or 'in'.
+  async start(onWho, onCards, onProblem) {
+    Object.assign(this, { onWho, onCards, onProblem });
+    addEventListener('online', () => this.load());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.load(); });
+    const { data } = await sb.auth.getSession();
+    await this.enter(data.session);
+    sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') this.enter(null); });
   },
+  async enter(session) {
+    this.member = false;
+    if (!session) {
+      this.cards.clear(); this.pics.clear();
+      if (this.live) { sb.removeChannel(this.live); this.live = null; }
+      return this.onWho('out');
+    }
+    const { data, error } = await sb.rpc('tcg_is_member');
+    if (error) { this.onWho('in'); this.onProblem("Your cards can't be reached. Check the internet, then reload the page."); return; }
+    if (!data) return this.onWho('stranger');
+    this.member = true;
+    this.onWho('in');
+    await this.load();
+    let due;
+    this.live ??= sb.channel('tcg-cards').on('postgres_changes', { event: '*', schema: 'public', table: 'tcg_cards' }, () => { clearTimeout(due); due = setTimeout(() => this.load(), 300); }).subscribe();
+  },
+  async signIn(email, password) {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    return this.enter(data.session);
+  },
+  signOut() { return sb.auth.signOut({ scope: 'local' }); },
 
-  newId() { return this.db ? this.db.collection('cards').doc().id : 'c' + Math.random().toString(36).slice(2); },
+  async load() {
+    if (!this.member) return;
+    if (this.loading) return this.loading;
+    this.loading = (async () => {
+      for (;;) {
+        const at = this.writes, { data, error } = await sb.from('tcg_cards').select('*');
+        if (error) return this.onProblem("Your cards can't be reached right now. Check the internet.");
+        if (at !== this.writes) continue; // something was saved meanwhile, so this copy may be old
+        this.onProblem('');
+        this.cards = new Map(data.map(({ created_at, updated_at, ...c }) => [c.id, { ...c, createdAt: created_at, updatedAt: updated_at }]));
+        return this.tell();
+      }
+    })().finally(() => this.loading = null);
+    return this.loading;
+  },
+  tell() { this.onCards([...this.cards.values()]); },
+
+  newId: () => crypto.randomUUID(),
   async save(id, body) {
-    if (this.db) return this.db.doc('cards/' + id).set(body);
-    this.mem.set(id, body); this.changed();
+    this.writes++;
+    const row = { id };
+    for (const [k, v] of Object.entries(body)) row[NUMS[k] ?? k] = v;
+    const { error } = await sb.from('tcg_cards').upsert(row);
+    this.writes++;
+    if (error) throw error;
+    this.cards.set(id, { id, ...body }); this.tell();
   },
   async remove(id) {
-    if (this.db) return this.db.doc('cards/' + id).delete();
-    this.mem.delete(id); this.changed();
+    this.writes++;
+    const { error } = await sb.from('tcg_cards').delete().eq('id', id);
+    this.writes++;
+    if (error) throw error;
+    this.cards.delete(id); this.tell();
   },
 
-  // Pictures: upload a canvas, get back an id to keep on the card.
+  // Pictures: upload a canvas, get back a file name to keep on the card.
   async addPic(canvas) {
-    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .92));
-    let id;
-    if (this.assets) ({ id } = await this.assets.upload(blob));
-    else if (this.db) throw { code: 'no_pictures' };
-    else id = 'p' + Math.random().toString(36).slice(2);
     const copy = document.createElement('canvas');
     copy.width = PIC.w; copy.height = PIC.h;
     copy.getContext('2d').drawImage(canvas, 0, 0, PIC.w, PIC.h);
+    const blob = await new Promise(r => copy.toBlob(r, 'image/jpeg', .9)), id = crypto.randomUUID() + '.jpg';
+    const { error } = await sb.storage.from(BUCKET).upload(id, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+    if (error) throw error;
     this.pics.set(id, Promise.resolve(copy));
     return id;
   },
-  // Fetched as a blob so the canvas it is drawn on can still be exported to PDF.
   pic(id) {
     if (!id) return Promise.resolve(null);
-    if (!this.pics.has(id)) this.pics.set(id, (async () => {
-      const res = await fetch('/_blob/' + encodeURIComponent(id));
-      if (!res.ok) throw new Error('picture ' + res.status);
-      return loadImage(await res.blob());
-    })().catch(() => { this.pics.delete(id); return null; }));
+    if (!this.pics.has(id)) this.pics.set(id, sb.storage.from(BUCKET).download(id).then(({ data, error }) => { if (error) throw error; return loadImage(data); })
+      .catch(() => { this.pics.delete(id); return null; }));
     return this.pics.get(id);
   },
-  dropPic(id) { this.pics.delete(id); this.assets?.delete(id).catch(() => {}); },
+  dropPic(id) { this.pics.delete(id); sb.storage.from(BUCKET).remove([id]).catch(() => {}); },
 
-  async saveFile(filename, blob) {
-    if (this.downloads) return this.downloads.save({ filename, data: blob });
-    if (window.claude) throw { code: 'unavailable' };
+  // AI, through the tcg-ai function that holds the key. Throws {code}.
+  async ask(body, signal) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw { code: 'not_member' };
+    let res;
+    try {
+      res = await fetch(CONFIG.url + '/functions/v1/tcg-ai', { method: 'POST', signal, headers: { apikey: CONFIG.key, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw await res.json().catch(() => ({}));
+      return await (body.action === 'picture' ? res.blob() : res.json());
+    } catch (e) { throw signal?.aborted ? { code: 'cancelled' } : e; }
+  },
+
+  saveFile(filename, blob) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+    a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   },
 };
 

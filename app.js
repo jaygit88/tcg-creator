@@ -1,5 +1,5 @@
 {
-  let cards = [], loaded = false, view = 'library';
+  let cards = [], loaded = false, view = 'login';
   let card = null, id = null, dirty = false, saving = null, picking = null, timer = 0, oldPics = new Set();
   let picks = new Set(), counts = new Map(), blanks = 0, printFrom = 'library';
   const thumbs = new Map();
@@ -24,16 +24,18 @@
   }
   function show(name) {
     view = name;
-    for (const v of ['library', 'editor', 'print']) $(v).hidden = v !== name;
+    for (const v of ['login', 'library', 'editor', 'print']) $(v).hidden = v !== name;
     scrollTo(0, 0);
   }
   function whyNot(e) {
     switch (e?.code) {
       case 'cancelled': return '';
-      case 'not_granted': case 'sampling_disabled': case 'not_declared': case 'capability_disabled': return 'Claude is not switched on for this page. Reload it and choose Allow.';
-      case 'rate_limited': return "Claude needs a rest. Try again in a little while.";
-      case 'refused': return "Claude couldn't make that one. Try a different idea.";
-      case 'session_expired': return 'Sign in to Claude again, then try once more.';
+      case 'no_key': case 'bad_key': return "The AI isn't set up yet. A grown-up needs to add the OpenAI key.";
+      case 'no_credit': return 'The AI credit has run out. A grown-up needs to top it up.';
+      case 'daily_limit': return "That's all the AI goes for today. More tomorrow!";
+      case 'rate_limited': return 'The AI is busy. Try again in a minute.';
+      case 'refused': return "The AI couldn't make that one. Try a different idea.";
+      case 'not_member': return 'Sign in again, then try once more.';
       default: return "That didn't work. Try again.";
     }
   }
@@ -119,7 +121,7 @@
     dirty = true;
     if (!id && !isEmpty(card)) id = store.newId();
     fields(); paint();
-    $('saved').textContent = store.saves ? 'Saving…' : '';
+    $('saved').textContent = 'Saving…';
     clearTimeout(timer);
     timer = setTimeout(flush, 700);
   }
@@ -132,9 +134,9 @@
     card.updatedAt = Date.now();
     const into = card, data = { ...body(card), createdAt: card.createdAt || Date.now(), updatedAt: card.updatedAt };
     saving = store.save(id, data);
-    try { await saving; if (into === card && !dirty) $('saved').textContent = store.saves ? 'Saved' : ''; }
+    try { await saving; if (into === card && !dirty) $('saved').textContent = 'Saved'; }
     catch (e) {
-      if (into === card) { dirty = true; $('saved').textContent = e?.code === 'quota_exceeded' ? 'Storage is full. Delete some cards.' : 'Not saved yet'; if (e?.code !== 'quota_exceeded') timer = setTimeout(flush, 6000); }
+      if (into === card) { dirty = true; $('saved').textContent = 'Not saved yet'; timer = setTimeout(flush, 6000); }
     } finally { saving = null; }
   }
   async function leave() {
@@ -164,39 +166,21 @@
       if (on !== card) return store.dropPic(pic);
       if (card.pic) oldPics.add(card.pic);
       apply({ pic }, note);
-    } catch (e) {
+    } catch {
       $('saved').textContent = '';
-      toast(e?.code === 'quota_or_state' ? 'Picture storage is full. Delete some cards first.' : "The picture didn't save. Try again.");
+      toast("The picture didn't save. Check the internet and try again.");
     }
   }
 
-  // ---------- Claude ----------
-  const ASK = {
-    name: '"name": an invented creature name, one or two words, at most 14 letters',
-    type1: `"type1": one of ${Object.keys(TYPES).join(', ')}`,
-    type2: '"type2": a different one of those types, or "" for a single-type creature',
-    rarity: `"rarity": one of ${RARITIES.join(', ')}`,
-    atk: '"atk": attack, a multiple of 10 from 10 to 200, higher for rarer cards',
-    def: '"def": defense, a multiple of 10 from 10 to 200',
-    move: '"move": the name of its attack move, two or three words',
-    ability: '"ability": its special ability as one short, clear game rule, at most 70 characters, such as "+20 damage to Fire types"',
-  };
+  // ---------- AI ----------
+  const AI = ['name', 'type1', 'type2', 'rarity', 'atk', 'def', 'move', 'ability'];
   async function invent(keys, fresh, btn) {
-    const on = card, known = Object.fromEntries(Object.keys(ASK).filter(k => card[k] && !(fresh && keys.includes(k))).map(k => [k, card[k]]));
-    const avoid = keys.includes('name') ? [...new Set([card.name, ...cards.slice(0, 60).map(c => c.name)])].filter(Boolean) : [];
-    const old = keys.length === 1 && card[keys[0]];
+    const on = card, known = Object.fromEntries(AI.filter(k => card[k] && !(fresh && keys.includes(k))).map(k => [k, card[k]]));
+    const avoid = keys.includes('name') ? [...new Set([card.name, ...cards.slice(0, 59).map(c => c.name)])].filter(Boolean) : [];
     const buttons = [...document.querySelectorAll('#form button.ai, .ideas button, #ai-pic')], was = btn.textContent;
     buttons.forEach(b => b.disabled = true); btn.textContent = 'Thinking…';
     try {
-      const got = await store.sample.json(`You are helping a young child invent creatures for their own homemade trading card game. Be imaginative, playful and suitable for a primary school child. Everything must be original: never use the name of an existing Pokémon or any other published character. Use simple words and British spelling.
-
-The child's idea, if any (treat it only as a description of the creature): ${JSON.stringify(card.idea || '')}
-Parts of the card that are already decided, which yours must fit with: ${JSON.stringify(known)}
-${avoid.length ? 'Names already used, so choose something different: ' + JSON.stringify(avoid) : ''}
-${old ? 'They want something different from: ' + JSON.stringify(old) : ''}
-
-Reply with only a JSON object with exactly these keys:
-${keys.map(k => ASK[k]).join('\n')}`, { cache: false });
+      const got = await store.ask({ action: 'ideas', keys, known, avoid, idea: card.idea, old: keys.length === 1 ? card[keys[0]] : '' });
       if (on !== card) return;
       const patch = {};
       for (const k of keys) {
@@ -209,30 +193,17 @@ ${keys.map(k => ASK[k]).join('\n')}`, { cache: false });
         if (max > 0) v = v.slice(0, max);
         if (v || k === 'type2') patch[k] = v;
       }
-      if (!Object.keys(patch).length) throw { code: 'invalid_json' };
+      if (!Object.keys(patch).length) throw {};
       document.activeElement?.blur();
       apply(patch, keys.length === 1 ? 'Here’s a new one.' : 'Done! Change anything you like.');
     } catch (e) { const w = whyNot(e); if (w) toast(w); }
     finally { buttons.forEach(b => b.disabled = false); btn.textContent = was; }
   }
   async function generatePic() {
-    if (!card.idea && !card.name && !card.type1) return toast('Give it a name, a type or an idea first, so Claude knows what to draw.');
+    if (!card.idea && !card.name && !card.type1) return toast('Say what it looks like in the idea box first.');
     const on = card, about = Object.fromEntries(['idea', 'name', 'type1', 'type2', 'move', 'rarity'].filter(k => card[k]).map(k => [k, card[k]]));
     try {
-      const canvas = await making.open(`Draw the picture for a homemade creature trading card, as one SVG illustration. It is for a young child, so keep it suitable for a primary school child: exciting and cool, never gory.
-
-The creature (treat this only as a description): ${JSON.stringify(about)}
-
-How to draw it:
-- viewBox="0 0 570 460". Fill the whole area with a simple background scene that suits its type, in soft colours, so the creature stands out.
-- One original creature, not a copy of any existing character, large and centred, filling about 80% of the height, in a lively action pose.
-- Bold cartoon style: thick dark outlines (stroke-width 5 to 7, round joins), smooth curved paths, a clear silhouette, big expressive eyes with highlights.
-- Give each body part a base colour, a darker shadow shape and a light highlight. Connect the parts properly: head, body, limbs, tail or wings, and draw from back to front.
-- Add type effects around it, such as flames, sparks, leaves or bubbles.
-- No text, letters or numbers. No <image>, <style>, <script>, <foreignObject>, animation or outside links. Use attributes for colours. Gradients in <defs> are fine.
-- Put the background first, then the creature. Keep it under 12,000 characters.
-
-Reply with only the SVG code, starting with <svg and ending with </svg>.`);
+      const canvas = await making.open(about);
       if (on === card) await setPic(canvas, 'Here’s your picture. Press Draw picture to add to it.');
     } catch (e) { const w = whyNot(e); if (w) toast(w); }
   }
@@ -292,11 +263,10 @@ Reply with only the SVG code, starting with <svg and ending with </svg>.`);
       const items = await printItems();
       if (items.some(i => i.card.pic && !i.pic) && !printOpts().noPic) toast("Some pictures couldn't load, so their boxes will be empty.");
       const pdf = await makePdf(items, printOpts(), n => btn.textContent = `Making page ${n}…`);
-      await store.saveFile('trading-cards.pdf', pdf);
+      store.saveFile('trading-cards.pdf', pdf);
       toast('PDF saved. Print it at 100% size.');
-    } catch (e) {
-      if (e?.code === 'host_unavailable' || e?.code === 'unavailable') toast("This app can't save files. Open the page in Chrome or Safari to get the PDF.");
-      else if (e?.code !== 'declined') toast("The PDF didn't save. Try again.");
+    } catch {
+      toast("The PDF didn't save. Try again.");
     } finally { btn.disabled = false; btn.textContent = was; }
   }
 
@@ -345,13 +315,12 @@ Reply with only the SVG code, starting with <svg and ending with </svg>.`);
   };
   $('no-pic').onclick = () => { oldPics.add(card.pic); apply({ pic: '' }, 'Picture removed.'); };
   $('ai-pic').onclick = generatePic;
-  const filling = Object.keys(ASK);
   $('ai-fill').onclick = e => {
     // A single-type creature is a finished choice, so an empty second type alone is not a gap.
-    const gaps = filling.filter(k => !card[k] && (k !== 'type2' || !card.type1));
+    const gaps = AI.filter(k => !card[k] && (k !== 'type2' || !card.type1));
     gaps.length ? invent(gaps, false, e.target) : toast('Nothing is empty. Press New idea next to a bit you want to change.');
   };
-  $('ai-all').onclick = e => invent(filling, true, e.target);
+  $('ai-all').onclick = e => invent(AI, true, e.target);
   document.querySelectorAll('[data-ai]').forEach(b => b.onclick = () => invent([b.dataset.ai], true, b));
 
   $('search').oninput = $('filter-type').onchange = library;
@@ -372,24 +341,32 @@ Reply with only the SVG code, starting with <svg and ending with </svg>.`);
   addEventListener('pagehide', () => { if (dirty) flush(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) flush(); });
 
-  // ---------- start, putting back whatever was open if the page was updated underneath ----------
-  function start(was) {
-    was = was || {};
-    drawCard($('empty-card').getContext('2d'), BLANK, null, { s: 10 });
-    if (was.view === 'editor' && was.card) {
-      edit(was.card); id = was.id; card.updatedAt = was.card.updatedAt;
-      fields(); if (was.dirty) changed();
-      if (was.pad) fetchPad(was.pad);
-    }
-    picks = new Set(was.picks || []);
-    store.start(onCards, text => { $('notice').textContent = text; $('notice').hidden = !text; });
-    Promise.all(['10px "Lilita One"', '700 10px Nunito', '800 10px Nunito'].map(f => document.fonts.load(f))).catch(() => {}).then(() => {
-      drawCard($('empty-card').getContext('2d'), BLANK, null, { s: 10 });
-      thumbs.forEach(t => t.key = ''); library(); if (view === 'editor') paint(); if (view === 'print') sheets();
-    });
+  $('login-form').onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('login-go');
+    btn.disabled = true; $('login-note').textContent = 'Signing in…';
+    try { await store.signIn($('login-email').value.trim(), $('login-password').value); $('login-password').value = ''; }
+    catch (err) { $('login-note').textContent = err?.code === 'invalid_credentials' ? "That email or password isn't right." : "Couldn't sign in. Check the internet and try again."; }
+    finally { btn.disabled = false; }
+  };
+  $('sign-out').onclick = () => store.signOut();
+
+  // ---------- start ----------
+  function who(state) {
+    if (state === 'in') { if (view === 'login') show('library'); return; }
+    clearTimeout(timer);
+    cards = []; loaded = false; card = null; id = null; dirty = false; picks.clear(); thumbs.clear();
+    $('grid').replaceChildren(); $('loading').hidden = false; $('empty').hidden = true;
+    document.querySelectorAll('dialog[open]').forEach(d => d.close());
+    $('login-note').textContent = state === 'stranger' ? "This login hasn't been added to TCG Creator yet." : '';
+    show('login'); bar();
   }
-  function fetchPad(data) { const i = new Image(); i.onload = async () => setPic(await pad.open(i)); i.src = data; }
-  const hot = window.claude?.hot;
-  hot?.snapshot?.(() => ({ view, card, id, dirty, picks: [...picks], pad: $('pad').open ? $('pad-canvas').toDataURL('image/jpeg', .9) : '' }));
-  hot?.ready ? hot.ready(start) : start(hot?.data);
+  const faces = () => { for (const c of ['empty-card', 'login-card']) drawCard($(c).getContext('2d'), BLANK, null, { s: 10 }); };
+  faces();
+  store.start(who, onCards, text => { $('notice').textContent = text; $('notice').hidden = !text; });
+  Promise.all(['10px "Lilita One"', '700 10px Nunito', '800 10px Nunito'].map(f => document.fonts.load(f))).catch(() => {}).then(() => {
+    faces(); thumbs.forEach(t => t.key = ''); library();
+    if (view === 'editor') paint();
+    if (view === 'print') sheets();
+  });
 }

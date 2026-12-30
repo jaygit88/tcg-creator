@@ -1,4 +1,4 @@
-// Three ways to make a picture: the drawing pad, a photo, or Claude. Each resolves to a canvas, or null if cancelled.
+// Three ways to make a picture: the drawing pad, a photo, or AI. Each resolves to a canvas, or null if cancelled.
 const $ = id => document.getElementById(id);
 
 const pad = {
@@ -192,45 +192,23 @@ function cleanPaper(x, left, top, W, H) {
   x.putImageData(img, left, top);
 }
 
-// Claude draws by writing an SVG. It is only ever loaded as an <img>, where scripts and outside links can't run.
+// The AI picture: waits for it, with a Stop button, then trims it to the shape of the picture box.
 const making = {
   setup() {
     $('making-stop').onclick = () => this.ctl?.abort();
     $('making').oncancel = e => { e.preventDefault(); this.ctl?.abort(); };
   },
-  async render(text, canvas) {
-    const at = text.indexOf('<svg');
-    if (at < 0) return false;
-    const svg = new DOMParser().parseFromString(text.slice(at), 'text/html').querySelector('svg'); // closes unfinished tags
-    if (!svg) return false;
-    svg.querySelectorAll('script,foreignObject,image,style').forEach(e => e.remove());
-    svg.setAttribute('viewBox', '0 0 570 460'); svg.setAttribute('width', PIC.w); svg.setAttribute('height', PIC.h);
-    const img = await loadImage(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
-    const x = canvas.getContext('2d');
-    x.fillStyle = '#fff'; x.fillRect(0, 0, PIC.w, PIC.h);
-    x.drawImage(img, 0, 0, PIC.w, PIC.h);
-    URL.revokeObjectURL(img.src);
-    return svg.children.length > 0;
-  },
-  async open(prompt) {
-    const c = $('making-canvas');
-    c.getContext('2d').clearRect(0, 0, PIC.w, PIC.h);
-    $('making-text').textContent = 'Thinking about your picture. This can take a minute…';
+  async open(about) {
     this.ctl = new AbortController();
     $('making').showModal();
-    let busy = false, last = 0;
     try {
-      const { text } = await store.sample(prompt, {
-        cache: false, signal: this.ctl.signal,
-        onText: ({ text }) => {
-          if (busy || Date.now() - last < 600) return;
-          busy = true; last = Date.now();
-          if (text.includes('<svg')) $('making-text').textContent = 'Drawing…';
-          this.render(text, c).catch(() => {}).finally(() => busy = false);
-        },
-      });
-      while (busy) await new Promise(r => setTimeout(r, 30));
-      if (!await this.render(text, c)) throw { code: 'empty_completion' };
+      const img = await loadImage(await store.ask({ action: 'picture', about }, this.ctl.signal));
+      const c = document.createElement('canvas'), k = Math.max(PIC.w / img.naturalWidth, PIC.h / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
+      c.width = PIC.w; c.height = PIC.h;
+      const x = c.getContext('2d');
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(img, (PIC.w - w) / 2, (PIC.h - h) / 2, w, h);
+      URL.revokeObjectURL(img.src);
       return c;
     } finally { $('making').close(); }
   },
