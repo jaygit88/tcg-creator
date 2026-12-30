@@ -84,7 +84,9 @@ async function fake(route) {
   await p.waitForFunction(() => document.getElementById('f-move').value === 'Shadow bite');
   await p.click('#no-pic'); await p.click('#toast button'); await p.waitForTimeout(1000);
   assert.equal((await docs())[0][1].pic, pic0);
-  await p.click('#back'); await p.waitForTimeout(200);
+  await p.click('#draw'); await p.mouse.click(...at(.2, .2)); await p.keyboard.press('Escape'); await p.click('#sure-no'); await p.click('#pad-cancel'); await p.click('#sure-yes');
+  await p.waitForSelector('#pad', { state: 'hidden' }); assert.equal(await p.evaluate(() => document.querySelectorAll('dialog[open]').length), 0);
+  await p.goBack(); await p.waitForSelector('#library:not([hidden])'); // the phone's back gesture
 
   // Claude fills a card and draws it
   await p.click('#new'); await p.fill('#f-idea', 'a ghost lantern'); await p.fill('#f-name', 'Mine'); await p.click('#ai-fill');
@@ -124,11 +126,11 @@ async function fake(route) {
 
   // Phone, dark
   const m = await go({ viewport: { width: 380, height: 780 }, hasTouch: true, colorScheme: 'dark' });
-  await signIn(m); await m.waitForSelector('#grid li'); await m.waitForTimeout(600); await m.screenshot({ path: out + '/8-phone.png' });
+  await signIn(m); await m.waitForSelector('#grid li'); assert.ok((await m.locator('#filter-type').boundingBox()).width > 130, 'filter squashed'); await m.waitForTimeout(600); await m.screenshot({ path: out + '/8-phone.png' });
   await m.click('#grid .open'); await m.waitForTimeout(400); await m.screenshot({ path: out + '/9-phone-edit.png', fullPage: true });
   assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= 380), 'sideways scroll');
   await m.click('#draw'); await m.waitForTimeout(300); await m.screenshot({ path: out + '/10-phone-pad.png' });
-  await p.click('#print-back'); await p.click('#sign-out'); await p.waitForSelector('#login:not([hidden])'); assert.equal(await p.locator('#grid li').count(), 0);
+  await p.click('#print-back'); await p.click('#clear-picks'); await p.click('#sign-out'); await p.waitForSelector('#login:not([hidden])'); assert.equal(await p.locator('#grid li').count(), 0);
   assert.deepEqual(errors, []);
   console.log('all good'); await b.close(); server.close();
 })().catch(e => { console.error(e); process.exit(1); });

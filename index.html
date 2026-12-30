@@ -2,15 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>TCG Creator</title>
 <meta name="description" content="Make, draw and print your own trading cards.">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#ffd52e">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff9ec">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16130b">
 <meta name="apple-mobile-web-app-title" content="TCG Creator">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800&family=Roboto:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=add,add_a_photo,arrow_back,arrow_drop_down,auto_awesome,casino,close,content_copy,delete,delete_sweep,download,draw,edit,format_color_fill,hide_image,ink_eraser,logout,print,redo,rotate_right,search,undo&display=block">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -31,14 +34,13 @@
 <main id="library" hidden>
   <header>
     <h1>TCG Creator</h1>
-    <button id="sign-out">Sign out</button>
-    <button id="new" class="main">New card</button>
+    <button id="sign-out" class="icon" data-icon="logout" aria-label="Sign out" title="Sign out"></button>
   </header>
   <p id="notice" role="status" hidden></p>
   <div id="filters" hidden>
-    <input id="search" type="search" placeholder="Find a card" aria-label="Find a card">
-    <select id="filter-type" aria-label="Show one type"></select>
-    <button id="pick-all">Pick all</button>
+    <div class="search" data-icon="search"><input id="search" type="search" placeholder="Find a card" aria-label="Find a card"></div>
+    <div class="pick-one"><select id="filter-type" aria-label="Show one type"></select></div>
+    <button id="pick-all" class="text">Pick all</button>
   </div>
   <p id="loading">Getting your cards…</p>
   <div id="empty" hidden>
@@ -46,63 +48,69 @@
     <div>
       <h2>Your first card goes here</h2>
       <p>Make up a creature, give it a move, then draw it on screen or print the card and draw it by hand.</p>
-      <button id="new-first" class="main">Make a card</button>
-      <button id="blank-first">Print blank templates</button>
+      <div class="row">
+        <button id="new-first" class="main" data-icon="add">Make a card</button>
+        <button id="blank-first" class="line" data-icon="print">Print blank templates</button>
+      </div>
     </div>
   </div>
   <p id="no-match" hidden>No cards match that.</p>
   <ul id="grid"></ul>
-  <div id="bar"><span id="bar-text"></span><button id="clear-picks">Clear</button><button id="to-print" class="main">Print</button></div>
+  <button id="new" data-icon="add">New card</button>
+  <div id="bar"><button id="clear-picks" class="icon" data-icon="close" aria-label="Clear picks" title="Clear picks"></button><span id="bar-text"></span><button id="to-print" class="main" data-icon="print">Print</button></div>
 </main>
 
 <main id="editor" hidden>
   <header>
-    <button id="back">Back to my cards</button>
+    <button id="back" class="icon" data-icon="arrow_back" aria-label="Back to my cards" title="Back to my cards"></button>
+    <h1>Card</h1>
     <span id="saved" role="status"></span>
-    <button id="copy">Copy card</button>
-    <button id="delete">Delete</button>
+    <button id="copy" class="icon" data-icon="content_copy" aria-label="Copy card" title="Copy card"></button>
+    <button id="delete" class="icon" data-icon="delete" aria-label="Delete card" title="Delete card"></button>
   </header>
   <div class="cols">
     <section id="stage" aria-label="Your card">
       <canvas id="card" width="1008" height="1408" role="img" aria-label="Card preview"></canvas>
       <div class="row">
-        <button id="draw">Draw picture</button>
-        <button id="photo">Add a photo</button>
-        <button id="ai-pic" class="ai">Generate image</button>
-        <button id="no-pic" hidden>Remove picture</button>
+        <button id="draw" data-icon="draw">Draw picture</button>
+        <button id="photo" data-icon="add_a_photo">Add a photo</button>
+        <button id="ai-pic" class="ai" data-icon="auto_awesome">Generate image</button>
+        <button id="no-pic" class="text" data-icon="hide_image" hidden>Remove picture</button>
       </div>
       <p id="pic-note">No picture? The box prints empty so you can draw in it.</p>
       <input id="file" type="file" accept="image/*" hidden>
     </section>
     <form id="form" autocomplete="off">
       <div class="ideas ai">
-        <label for="f-idea">What's your idea? <small>Say what it looks like. No real names or addresses.</small></label>
-        <textarea id="f-idea" rows="2" maxlength="300" placeholder="A shadow monster with fire for hair and floating hands"></textarea>
+        <div>
+          <div class="field"><label for="f-idea">What's your idea?</label><textarea id="f-idea" rows="2" maxlength="300" placeholder="A shadow monster with fire for hair" aria-describedby="idea-help"></textarea></div>
+          <p class="help" id="idea-help">Say what it looks like. No real names or addresses.</p>
+        </div>
         <div class="row">
-          <button type="button" id="ai-fill" class="main">Fill in the empty bits</button>
-          <button type="button" id="ai-all">Make up a whole new card</button>
+          <button type="button" id="ai-fill" class="main" data-icon="auto_awesome">Fill in the empty bits</button>
+          <button type="button" id="ai-all" class="line" data-icon="casino">Make up a whole new card</button>
         </div>
       </div>
-      <div class="field"><label for="f-name">Name</label><span><input id="f-name" maxlength="24"><button type="button" class="ai" data-ai="name">New idea</button></span></div>
+      <div class="field"><label for="f-name">Name</label><span><input id="f-name" maxlength="24"><button type="button" class="ai text" data-ai="name" data-icon="auto_awesome">New idea</button></span></div>
       <div class="pair">
-        <div class="field"><label for="f-type1">Type</label><select id="f-type1"></select></div>
-        <div class="field"><label for="f-type2">Second type</label><select id="f-type2"></select></div>
+        <div class="field pick-one"><label for="f-type1">Type</label><select id="f-type1"></select></div>
+        <div class="field pick-one"><label for="f-type2">Second type</label><select id="f-type2"></select></div>
       </div>
       <div class="pair">
-        <div class="field"><label for="f-atk">Attack</label><input id="f-atk" inputmode="numeric" maxlength="3" placeholder="70"></div>
-        <div class="field"><label for="f-def">Defense</label><input id="f-def" inputmode="numeric" maxlength="3" placeholder="90"></div>
+        <div class="field"><label for="f-atk">Attack</label><input id="f-atk" inputmode="numeric" maxlength="3"></div>
+        <div class="field"><label for="f-def">Defense</label><input id="f-def" inputmode="numeric" maxlength="3"></div>
       </div>
-      <div class="field"><label for="f-move">Attack move</label><span><input id="f-move" maxlength="32"><button type="button" class="ai" data-ai="move">New idea</button></span></div>
-      <div class="field"><label for="f-ability">Special ability</label><span><textarea id="f-ability" rows="2" maxlength="110"></textarea><button type="button" class="ai" data-ai="ability">New idea</button></span></div>
-      <div class="field"><label for="f-rarity">How rare is it?</label><select id="f-rarity"></select></div>
-      <button type="button" id="print-one" class="main">Print this card</button>
+      <div class="field"><label for="f-move">Attack move</label><span><input id="f-move" maxlength="32"><button type="button" class="ai text" data-ai="move" data-icon="auto_awesome">New idea</button></span></div>
+      <div class="field"><label for="f-ability">Special ability</label><span><textarea id="f-ability" rows="2" maxlength="110"></textarea><button type="button" class="ai text" data-ai="ability" data-icon="auto_awesome">New idea</button></span></div>
+      <div class="field pick-one"><label for="f-rarity">How rare is it?</label><select id="f-rarity"></select></div>
+      <button type="button" id="print-one" data-icon="print">Print this card</button>
     </form>
   </div>
 </main>
 
 <main id="print" hidden>
   <header>
-    <button id="print-back">Back to my cards</button>
+    <button id="print-back" class="icon" data-icon="arrow_back" aria-label="Back" title="Back"></button>
     <h1>Print</h1>
   </header>
   <div class="cols">
@@ -117,18 +125,18 @@
         <label><input type="radio" name="ink" id="ink-plain" value="plain"> Black outlines, saves ink</label>
       </fieldset>
       <fieldset><legend>How many of each</legend><ul id="counts"></ul></fieldset>
-      <button id="save-pdf" class="main">Save PDF</button>
+      <button id="save-pdf" class="main" data-icon="download">Save PDF</button>
       <p id="print-note">Print on A4 at 100% or "Actual size", not "Fit to page", so the cards come out at 63 × 88 mm.</p>
     </div>
   </div>
 </main>
 
 <dialog id="pad" aria-label="Draw your picture">
-  <div class="top"><button id="pad-cancel">Cancel</button><button id="pad-undo">Undo</button><button id="pad-redo">Redo</button><button id="pad-clear">Clear</button><button id="pad-done" class="main">Done</button></div>
+  <div class="top"><button id="pad-cancel" class="icon" data-icon="close" aria-label="Close without saving" title="Close without saving"></button><h1>Draw</h1><button id="pad-undo" class="icon" data-icon="undo" aria-label="Undo" title="Undo"></button><button id="pad-redo" class="icon" data-icon="redo" aria-label="Redo" title="Redo"></button><button id="pad-clear" class="icon" data-icon="delete_sweep" aria-label="Clear" title="Clear"></button><button id="pad-done" class="main">Done</button></div>
   <div class="hold"><canvas id="pad-canvas" width="1140" height="920"></canvas></div>
   <div class="tools">
-    <div class="row" id="pad-tools" role="group" aria-label="Tool">
-      <button data-tool="pen" aria-pressed="true">Pen</button><button data-tool="fill" aria-pressed="false">Fill</button><button data-tool="rub" aria-pressed="false">Rubber</button>
+    <div class="row">
+      <div class="seg" id="pad-tools" role="group" aria-label="Tool"><button data-tool="pen" data-icon="edit" aria-pressed="true">Pen</button><button data-tool="fill" data-icon="format_color_fill" aria-pressed="false">Fill</button><button data-tool="rub" data-icon="ink_eraser" aria-pressed="false">Rubber</button></div>
       <label for="pad-size">Size <input id="pad-size" type="range" min="3" max="70" value="10"></label>
     </div>
     <div class="row" id="pad-colours" role="group" aria-label="Colour"></div>
@@ -136,7 +144,7 @@
 </dialog>
 
 <dialog id="crop" aria-label="Fit your photo">
-  <div class="top"><button id="crop-cancel">Cancel</button><button id="crop-turn">Turn</button><button id="crop-done" class="main">Use photo</button></div>
+  <div class="top"><button id="crop-cancel" class="icon" data-icon="close" aria-label="Close" title="Close"></button><h1>Fit your photo</h1><button id="crop-turn" class="icon" data-icon="rotate_right" aria-label="Turn" title="Turn"></button><button id="crop-done" class="main">Use photo</button></div>
   <div class="hold"><canvas id="crop-canvas" width="1140" height="920"></canvas></div>
   <div class="tools">
     <p>Drag the photo to move it.</p>
@@ -148,7 +156,13 @@
 <dialog id="making" aria-label="Making your picture">
   <div class="egg" aria-hidden="true"></div>
   <p role="status">Making your picture. This can take a minute or two…</p>
-  <button id="making-stop">Stop</button>
+  <div class="row"><button id="making-stop" class="text">Stop</button></div>
+</dialog>
+
+<dialog id="sure" aria-labelledby="sure-title">
+  <h2 id="sure-title">Throw away this drawing?</h2>
+  <p>You can't get it back.</p>
+  <div class="row"><button id="sure-no" class="text">Keep drawing</button><button id="sure-yes" class="text">Throw away</button></div>
 </dialog>
 
 <div id="toast" role="status" hidden><span></span><button hidden>Undo</button></div>

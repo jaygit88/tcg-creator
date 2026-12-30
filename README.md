@@ -9,7 +9,7 @@ An app for making your own creature trading cards, on a phone, tablet or compute
 
 ## How it runs
 
-The page is plain HTML, CSS and JavaScript with no build step, served by GitHub Pages. Supabase holds the logins, cards and pictures, and runs the function that calls OpenAI.
+The look follows Material Design 3. The page is plain HTML, CSS and JavaScript with no build step, served by GitHub Pages. Supabase holds the logins, cards and pictures, and runs the function that calls OpenAI.
 
 | File | What it does |
 | --- | --- |

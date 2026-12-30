@@ -14,7 +14,8 @@ const pad = {
     $('pad').showModal();
     return new Promise(r => this.finish = r);
   },
-  close(result) { $('pad').close(); this.finish?.(result); this.finish = null; },
+  close(result) { const done = this.finish; this.finish = null; $('pad').close(); done?.(result); },
+  leave() { this.undo.length ? $('sure').showModal() : this.close(null); },
   grab() { return this.x.getImageData(0, 0, PIC.w, PIC.h); },
   remember() { this.undo.push(this.grab()); if (this.undo.length > 15) this.undo.shift(); this.redo = []; this.buttons(); },
   step(from, to) { if (!from.length) return; to.push(this.grab()); this.x.putImageData(from.pop(), 0, 0); this.buttons(); },
@@ -88,9 +89,12 @@ const pad = {
     $('pad-undo').onclick = () => this.step(this.undo, this.redo);
     $('pad-redo').onclick = () => this.step(this.redo, this.undo);
     $('pad-clear').onclick = () => { this.remember(); this.x.fillStyle = '#fff'; this.x.fillRect(0, 0, PIC.w, PIC.h); };
-    $('pad-cancel').onclick = () => this.close(null);
+    $('pad-cancel').onclick = () => this.leave();
+    $('sure-no').onclick = () => $('sure').close();
+    $('sure-yes').onclick = () => { $('sure').close(); this.close(null); };
     $('pad-done').onclick = () => this.close(c);
-    $('pad').oncancel = e => e.preventDefault(); // Escape should not throw a drawing away
+    $('pad').oncancel = e => { e.preventDefault(); this.leave(); };
+    $('pad').onclose = () => this.close(c); // Android can insist on closing after repeated back gestures: keep the drawing
   },
   line(e, dot) {
     const x = this.x, s = this.stroke, p = this.at(e), size = +$('pad-size').value, rub = this.tool === 'rub';

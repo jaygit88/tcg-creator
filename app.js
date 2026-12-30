@@ -27,6 +27,16 @@
     for (const v of ['login', 'library', 'editor', 'print']) $(v).hidden = v !== name;
     scrollTo(0, 0);
   }
+  // Opening a screen adds a step to the browser's history, so the phone's back gesture works like the back arrow.
+  function open(name) { if (view !== name) history.pushState({ screen: name }, ''); show(name); }
+  let ignorePop = false;
+  addEventListener('popstate', async e => {
+    if (ignorePop) { ignorePop = false; return; }
+    const from = view;
+    if (from === 'library' || from === 'login') { if (e.state?.screen) history.back(); return; }
+    if (from === 'editor' && !await leave()) return history.pushState({ screen: from }, '');
+    if (from === 'print' && printFrom === 'editor' && card) { fields(); show('editor'); paint(); } else { show('library'); library(); }
+  });
   function whyNot(e) {
     switch (e?.code) {
       case 'cancelled': return '';
@@ -103,7 +113,7 @@
     card = c ? { ...blankCard(), ...c } : { ...blankCard(), createdAt: Date.now() };
     id = c?.id ?? null; dirty = false; oldPics = new Set();
     $('saved').textContent = '';
-    fields(); show('editor'); paint();
+    fields(); open('editor'); paint();
   }
   function fields() {
     for (const f of TEXT) if (document.activeElement !== $('f-' + f)) $('f-' + f).value = card[f] ?? '';
@@ -213,7 +223,7 @@
     printFrom = from;
     counts = new Map(ids.map(i => [i, 1]));
     blanks = ids.length ? 0 : 9;
-    show('print'); sheets();
+    open('print'); sheets();
   }
   const printOpts = () => ({ plain: $('ink-plain').checked, noPic: $('pics-off').checked });
   const BLANK = blankCard();
@@ -286,7 +296,7 @@
   $('form').onsubmit = e => e.preventDefault();
   $('new').onclick = $('new-first').onclick = () => edit(null);
   $('blank-first').onclick = () => openPrint([], 'library');
-  $('back').onclick = async () => { if (await leave()) { show('library'); library(); } };
+  $('back').onclick = $('print-back').onclick = () => history.back();
   $('copy').onclick = async () => {
     if (!await leave()) return;
     const twin = { ...body(card), createdAt: Date.now() };
@@ -301,6 +311,7 @@
     try { if (saving) await saving.catch(() => {}); await store.remove(gone); }
     catch { return toast("The card wasn't deleted. Try again."); }
     card = null; id = null;
+    ignorePop = true; history.back();
     show('library'); library();
     const later = setTimeout(() => tidy(spare), 10000);
     toast('Deleted ' + title(data) + '.', () => { clearTimeout(later); store.save(gone, data).catch(() => toast("The card couldn't be brought back.")); });
@@ -335,7 +346,6 @@
     if (!id) return openPrint([], 'editor');
     if (await leave()) openPrint([id], 'editor');
   };
-  $('print-back').onclick = () => { if (printFrom === 'editor' && card) { fields(); show('editor'); paint(); } else { show('library'); library(); } };
   document.querySelectorAll('#options input').forEach(i => i.onchange = () => sheets());
   $('save-pdf').onclick = savePdf;
   addEventListener('pagehide', () => { if (dirty) flush(); });
@@ -363,6 +373,7 @@
   }
   const faces = () => { for (const c of ['empty-card', 'login-card']) drawCard($(c).getContext('2d'), BLANK, null, { s: 10 }); };
   faces();
+  history.replaceState(null, '');
   store.start(who, onCards, text => { $('notice').textContent = text; $('notice').hidden = !text; });
   Promise.all(['10px "Lilita One"', '700 10px Nunito', '800 10px Nunito'].map(f => document.fonts.load(f))).catch(() => {}).then(() => {
     faces(); thumbs.forEach(t => t.key = ''); library();
