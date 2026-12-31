@@ -7,14 +7,14 @@ const TYPES = {
   Rock: '#ab9440', Ghost: '#6a5695', Dragon: '#5b3df0', Dark: '#4d3f38', Steel: '#8f9fb0', Fairy: '#ea8fb4',
 };
 const RARITIES = ['Common', 'Uncommon', 'Rare', 'Ultra Rare', 'Legendary'];
-const FIELDS = ['name', 'type1', 'type2', 'rarity', 'atk', 'def', 'move', 'ability', 'idea', 'pic'];
+const FIELDS = ['name', 'type1', 'type2', 'rarity', 'atk', 'def', 'ability', 'idea', 'pic'];
 const blankCard = () => Object.fromEntries(FIELDS.map(f => [f, '']));
 
 // Sizes in millimetres. A standard trading card is 63 x 88.
 const CARD = { w: 63, h: 88 };
 const BOX = {
   name: [3, 3, 57, 7.5], pic: [3, 10.5, 57, 46], atk: [3, 56.5, 28.5, 7], def: [31.5, 56.5, 28.5, 7],
-  move: [3, 63.5, 57, 6.5], ability: [3, 70, 57, 9], type: [3, 79, 28.5, 6], rarity: [31.5, 79, 28.5, 6],
+  ability: [3, 63.5, 57, 15.5], type: [3, 79, 28.5, 6], rarity: [31.5, 79, 28.5, 6],
 };
 const PIC = { w: 1140, h: 920 }; // picture pixels: the picture box at 20 px per mm
 const HEAD = '"Lilita One", "Arial Black", sans-serif', BODY = 'Nunito, Arial, sans-serif';
@@ -68,7 +68,7 @@ function drawCard(ctx, card, pic, { s = 16, plain = false, noPic = false } = {})
     ctx.fillRect(0, 0, CARD.w, CARD.h);
   }
   const fill = {
-    name: mix(c1, '#000000', .45), atk: mix(c1, '#ffffff', .8), def: mix(c2, '#ffffff', .8), move: mix(c1, '#ffffff', .62),
+    name: mix(c1, '#000000', .45), atk: mix(c1, '#ffffff', .8), def: mix(c2, '#ffffff', .8),
   };
   for (const [k, b] of Object.entries(BOX)) { ctx.fillStyle = !plain && fill[k] || '#fff'; ctx.fillRect(...b); }
 
@@ -92,18 +92,17 @@ function drawCard(ctx, card, pic, { s = 16, plain = false, noPic = false } = {})
 
   ctx.fillStyle = plain ? ink : '#fff';
   text(card.name, 31.5, 6.95, 53, 5.2, HEAD, 'center');
-  label('Attack', 'atk'); label('Defense', 'def'); label('Attack move', 'move'); label('Special ability', 'ability');
+  label('Attack', 'atk'); label('Defense', 'def'); label('Special ability', 'ability');
   ctx.fillStyle = ink;
   text(card.atk, 17.25, 60.3, 14, 5.4, HEAD, 'center');
   text(card.def, 45.75, 60.3, 14, 5.4, HEAD, 'center');
-  text(card.move, 4.2, 67.6, 54.6, 3.5, HEAD);
 
   const ability = String(card.ability || '').trim();
   if (ability) {
-    let size = 3, lines;
-    do { size -= .1; ctx.font = `700 ${size}px ${BODY}`; lines = wrap(ctx, ability, 54.4); } while (lines.length * size * 1.12 > 6 && size > 1.5);
+    let size = 3.7, lines;
+    do { size -= .1; ctx.font = `700 ${size}px ${BODY}`; lines = wrap(ctx, ability, 54.4); } while (lines.length * size * 1.12 > 12 && size > 1.5);
     ctx.textAlign = 'left';
-    lines.forEach((l, i) => ctx.fillText(l, 4.2, 73.2 + size / 2 + i * size * 1.12, 54.6));
+    lines.forEach((l, i) => ctx.fillText(l, 4.2, 66.9 + size / 2 + i * size * 1.12, 54.6));
   }
 
   const types = [card.type1, card.type2].filter(t => TYPES[t]);

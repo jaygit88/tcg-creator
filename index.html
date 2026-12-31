@@ -47,7 +47,7 @@
     <canvas id="empty-card" width="630" height="880" aria-hidden="true"></canvas>
     <div>
       <h2>Your first card goes here</h2>
-      <p>Make up a creature, give it a move, then draw it on screen or print the card and draw it by hand.</p>
+      <p>Make up a creature, give it a special ability, then draw it on screen or print the card and draw it by hand.</p>
       <div class="row">
         <button id="new-first" class="main" data-icon="add">Make a card</button>
         <button id="blank-first" class="line" data-icon="print">Print blank templates</button>
@@ -100,8 +100,7 @@
         <div class="field"><label for="f-atk">Attack</label><input id="f-atk" inputmode="numeric" maxlength="3"></div>
         <div class="field"><label for="f-def">Defense</label><input id="f-def" inputmode="numeric" maxlength="3"></div>
       </div>
-      <div class="field"><label for="f-move">Attack move</label><span><input id="f-move" maxlength="32"><button type="button" class="ai text" data-ai="move" data-icon="auto_awesome">New idea</button></span></div>
-      <div class="field"><label for="f-ability">Special ability</label><span><textarea id="f-ability" rows="2" maxlength="110"></textarea><button type="button" class="ai text" data-ai="ability" data-icon="auto_awesome">New idea</button></span></div>
+      <div class="field"><label for="f-ability">Special ability</label><span><textarea id="f-ability" rows="3" maxlength="160"></textarea><button type="button" class="ai text" data-ai="ability" data-icon="auto_awesome">New idea</button></span></div>
       <div class="field pick-one"><label for="f-rarity">How rare is it?</label><select id="f-rarity"></select></div>
       <button type="button" id="print-one" data-icon="print">Print this card</button>
     </form>

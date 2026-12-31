@@ -2,8 +2,8 @@
 
 An app for making your own creature trading cards, on a phone, tablet or computer.
 
-- **Make a card:** name, picture, attack, defense, attack move, special ability, one or two of the 18 types, and rarity.
-- **Get ideas:** AI can fill in the empty bits, suggest a new name, move or ability, or make up a whole card. Everything stays editable.
+- **Make a card:** name, picture, attack, defense, special ability, one or two of the 18 types, and rarity.
+- **Get ideas:** AI can fill in the empty bits, suggest a new name or ability, or make up a whole card. Everything stays editable.
 - **Add a picture:** draw on screen, add a photo of a paper drawing (with shadow clean-up), or generate one from a description.
 - **Print:** pick cards and save an A4 PDF, nine to a page at 63 × 88 mm, with cutting guides. The picture box can be left empty to draw in by hand, and there is an ink-saving outline style and a blank template.
 

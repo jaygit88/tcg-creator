@@ -3,7 +3,7 @@
   let card = null, id = null, dirty = false, saving = null, picking = null, timer = 0, oldPics = new Set();
   let picks = new Set(), counts = new Map(), blanks = 0, printFrom = 'library';
   const thumbs = new Map();
-  const TEXT = ['idea', 'name', 'type1', 'type2', 'atk', 'def', 'move', 'ability', 'rarity'];
+  const TEXT = ['idea', 'name', 'type1', 'type2', 'atk', 'def', 'ability', 'rarity'];
 
   const body = c => Object.fromEntries(FIELDS.map(f => [f, String(c[f] ?? '')]));
   const isEmpty = c => FIELDS.every(f => !c[f]);
@@ -53,7 +53,7 @@
   // ---------- library ----------
   function matches(c) {
     const q = $('search').value.trim().toLowerCase(), t = $('filter-type').value;
-    return (!q || [c.name, c.move, c.ability].some(s => String(s).toLowerCase().includes(q))) && (!t || c.type1 === t || c.type2 === t);
+    return (!q || [c.name, c.ability].some(s => String(s).toLowerCase().includes(q))) && (!t || c.type1 === t || c.type2 === t);
   }
   function thumb(c) {
     const key = JSON.stringify(body(c));
@@ -183,7 +183,7 @@
   }
 
   // ---------- AI ----------
-  const AI = ['name', 'type1', 'type2', 'rarity', 'atk', 'def', 'move', 'ability'];
+  const AI = ['name', 'type1', 'type2', 'rarity', 'atk', 'def', 'ability'];
   async function invent(keys, fresh, btn) {
     const on = card, known = Object.fromEntries(AI.filter(k => card[k] && !(fresh && keys.includes(k))).map(k => [k, card[k]]));
     const avoid = keys.includes('name') ? [...new Set([card.name, ...cards.slice(0, 59).map(c => c.name)])].filter(Boolean) : [];
@@ -211,7 +211,7 @@
   }
   async function generatePic() {
     if (!card.idea && !card.name && !card.type1) return toast('Say what it looks like in the idea box first.');
-    const on = card, about = Object.fromEntries(['idea', 'name', 'type1', 'type2', 'move', 'rarity'].filter(k => card[k]).map(k => [k, card[k]]));
+    const on = card, about = Object.fromEntries(['idea', 'name', 'type1', 'type2', 'ability', 'rarity'].filter(k => card[k]).map(k => [k, card[k]]));
     try {
       const canvas = await making.open(about);
       if (on === card) await setPic(canvas, 'Here’s your picture. Press Draw picture to add to it.');

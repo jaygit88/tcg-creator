@@ -38,7 +38,7 @@ async function fake(route) {
     if (aiError) return json({ code: aiError }, 429);
     await new Promise(r => setTimeout(r, 900));
     if (d.action === 'picture') return route.fulfill({ headers: h, contentType: 'image/png', body: art }).catch(() => {});
-    const all = { name: 'Emberwisp', type1: 'Ghost', type2: 'Fire', rarity: 'Legendary', atk: 120, def: 80, move: 'Lantern Lash', ability: 'Heals 10 health each time it hits a Grass type, and once per game it can dodge.' };
+    const all = { name: 'Emberwisp', type1: 'Ghost', type2: 'Fire', rarity: 'Legendary', atk: 120, def: 80, ability: 'Heals 10 health each time it hits a Grass type, and once per game it can dodge.' };
     return json(Object.fromEntries(d.keys.map(k => [k, all[k]])));
   }
   throw new Error('unexpected request ' + m + ' ' + p);
@@ -63,7 +63,7 @@ async function fake(route) {
 
   // Type a card in, draw on it
   await p.click('#new-first'); await p.fill('#f-name', 'Blazeshade'); await p.selectOption('#f-type1', 'Dark'); await p.selectOption('#f-type2', 'Fire');
-  await p.fill('#f-atk', '7x0'); await p.fill('#f-def', '90'); await p.fill('#f-move', 'Phantom claw'); await p.fill('#f-ability', '+20 damage to Fire types'); await p.selectOption('#f-rarity', 'Rare');
+  await p.fill('#f-atk', '7x0'); await p.fill('#f-def', '90'); await p.fill('#f-ability', '+20 damage to Fire types'); await p.selectOption('#f-rarity', 'Rare');
   await p.click('#draw');
   const box = await p.locator('#pad-canvas').boundingBox(), at = (x, y) => [box.x + box.width * x, box.y + box.height * y];
   await p.mouse.move(...at(.3, .5)); await p.mouse.down();
@@ -80,8 +80,8 @@ async function fake(route) {
   await p.screenshot({ path: out + '/3-editor.png' });
 
   // A change from another device shows up; a remove can be undone
-  Object.assign([...rows.values()][0], { move: 'Shadow bite', updated_at: Date.now() + 5 }); await p.evaluate(() => dispatchEvent(new Event('online')));
-  await p.waitForFunction(() => document.getElementById('f-move').value === 'Shadow bite');
+  Object.assign([...rows.values()][0], { ability: 'Shadow bite', updated_at: Date.now() + 5 }); await p.evaluate(() => dispatchEvent(new Event('online')));
+  await p.waitForFunction(() => document.getElementById('f-ability').value === 'Shadow bite');
   await p.click('#no-pic'); await p.click('#toast button'); await p.waitForTimeout(1000);
   assert.equal((await docs())[0][1].pic, pic0);
   await p.click('#draw'); await p.mouse.click(...at(.2, .2)); await p.keyboard.press('Escape'); await p.click('#sure-no'); await p.click('#pad-cancel'); await p.click('#sure-yes');
@@ -90,14 +90,14 @@ async function fake(route) {
 
   // Claude fills a card and draws it
   await p.click('#new'); await p.fill('#f-idea', 'a ghost lantern'); await p.fill('#f-name', 'Mine'); await p.click('#ai-fill');
-  await p.waitForFunction(() => document.getElementById('f-move').value === 'Lantern Lash');
+  await p.waitForFunction(() => document.getElementById('f-ability').value.startsWith('Heals 10'));
   assert.equal(await p.inputValue('#f-name'), 'Mine');
   assert.ok(!asked[0].keys.includes('name')); assert.equal(asked[0].known.name, 'Mine');
   await p.click('#ai-pic'); await p.waitForTimeout(300); await p.click('#making-stop'); await p.waitForSelector('#making', { state: 'hidden' }); assert.equal((await docs()).find(x => x[1].name === 'Mine')[1].pic, '');
   await p.click('#ai-pic'); await p.waitForTimeout(400); await p.screenshot({ path: out + '/4-making.png' });
   await p.waitForSelector('#making', { state: 'hidden' }); await p.waitForTimeout(1500);
   assert.equal((await docs()).find(x => x[1].name === 'Mine')[1].pic.length, 40);
-  aiError = 'daily_limit'; await p.click('[data-ai=move]'); await p.waitForFunction(() => /More tomorrow/.test(document.getElementById('toast').textContent)); aiError = '';
+  aiError = 'daily_limit'; await p.click('[data-ai=ability]'); await p.waitForFunction(() => /More tomorrow/.test(document.getElementById('toast').textContent)); aiError = '';
 
   // Copy shares the picture; deleting the copy must not delete it
   await p.click('#copy'); await p.waitForTimeout(1200); assert.equal((await docs()).length, 2 + 1);
