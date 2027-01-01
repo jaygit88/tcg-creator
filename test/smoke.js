@@ -4,7 +4,7 @@
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..'), out = process.env.OUT || '.';
 const SB = 'https://fflrvzqaogrbqqyqkcdd.supabase.co', rows = new Map(), groups = new Map(), blobs = new Map(), dropped = [], asked = [];
-let member = true, aiError = '';
+let member = true, aiError = '', left = 3;
 const server = http.createServer((q, r) => {
   const u = q.url.split('?')[0], f = path.join(root, u === '/' ? 'index.html' : u);
   if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
@@ -23,6 +23,7 @@ async function fake(route) {
   if (p === '/auth/v1/logout') return route.fulfill({ status: 204, headers: h });
   assert.equal(q.headers().authorization, 'Bearer ' + token, 'must be signed in: ' + p);
   if (p === '/rest/v1/rpc/tcg_is_member') return json(member);
+  if (p === '/rest/v1/rpc/tcg_pictures_left') return json(left);
   if (p === '/rest/v1/tcg_collections') {
     if (m === 'GET') return json([...groups.values()]);
     if (m === 'POST') { const d = q.postDataJSON(); groups.set(d.id, d); return route.fulfill({ status: 201, headers: h }); }
@@ -83,6 +84,14 @@ async function collections(go, signIn) {
   await p.evaluate(() => dispatchEvent(new Event('online'))); await p.waitForFunction(() => document.getElementById('f-collection').value === '');
   await p.fill('#f-atk', '5'); await p.waitForFunction(() => document.getElementById('saved').textContent === 'Saved'); assert.equal(rows.get(c).collection, null);
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 380), 'sideways scroll');
+  // An AI picture made on a phone stays on its card, through leaving, reopening and reloading
+  await p.click('#ai-pic'); await p.waitForFunction(() => document.getElementById('style-left').textContent === '3 AI pictures left today'); await p.screenshot({ path: out + '/c5-left.png' });
+  await p.tap('#style-sketch'); await p.waitForSelector('#no-pic:not([hidden])'); await p.screenshot({ path: out + '/c6-made.png' }); await p.waitForTimeout(6000);
+  const made = rows.get(c).pic; assert.ok(made);
+  await p.tap('#back'); await p.waitForSelector('#library:not([hidden])'); await p.tap('[aria-label="Open Coal"]'); await p.tap('#back'); await p.reload(); await p.waitForSelector('#grid li'); await p.waitForTimeout(500);
+  assert.equal(rows.get(c).pic, made); assert.deepEqual(dropped, []);
+  // None left
+  left = 0; await p.click('[aria-label="Open Coal"]'); await p.click('#ai-pic'); await p.waitForFunction(() => /No AI pictures left/.test(document.getElementById('style-left').textContent)); assert.ok(await p.isDisabled('#style-sketch')); await p.click('#style-cancel');
 }
 (async () => {
   const only = process.argv[2] === 'collections', port = only ? 8124 : 8123;

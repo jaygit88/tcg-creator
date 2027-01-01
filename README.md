@@ -32,7 +32,9 @@ To change the template, edit `BOX` in `card.js`. Preview, library and print all 
 2. In Supabase, add a user under Authentication, then let them in: `insert into tcg.members select id from auth.users where email = '...';`
 3. Add an `OPENAI_API_KEY` secret under Edge Functions. Optional: `TCG_IMAGE_MODEL`, `TCG_IMAGE_QUALITY` (`low`, `medium`, `high`) and `TCG_TEXT_MODEL`.
 
-Everyone in `tcg.members` shares one card collection. AI use is limited to 20 pictures and 100 ideas a day in `tcg_use_ai`.
+Each login has its own private cards, collections and pictures. Deleting a user in Supabase deletes their cards too.
+
+New members can make 5 AI pictures and get 50 ideas a day. Change that per person with `picture_limit` and `idea_limit` in `tcg.members` (0 turns it off). Everyone together can make 200 pictures a month, set in `tcg_pictures_left`.
 
 ## Tests
 

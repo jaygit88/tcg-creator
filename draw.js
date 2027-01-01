@@ -211,8 +211,13 @@ const making = {
   },
   // Asks which style first. Resolves to null if cancelled.
   choose() {
-    const d = $('style');
+    const d = $('style'), say = (text, off) => { $('style-left').textContent = text; $('style-colour').disabled = $('style-sketch').disabled = off; };
+    say('', false);
     d.showModal();
+    store.picturesLeft().then(n => {
+      if (n === 0) say('No AI pictures left for now. You can still draw one or add a photo.', true);
+      else if (n) say(n === 1 ? '1 AI picture left today' : n + ' AI pictures left today', false);
+    });
     return new Promise(done => {
       const pick = style => { d.onclose = null; d.close(); done(style); };
       $('style-colour').onclick = () => pick('colour');

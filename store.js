@@ -114,6 +114,9 @@ const store = {
   },
   dropPic(id) { this.pics.delete(id); sb.storage.from(BUCKET).remove([id]).catch(() => {}); },
 
+  // How many AI pictures this person can still make today, or null if that can't be checked.
+  async picturesLeft() { const { data, error } = await sb.rpc('tcg_pictures_left'); return error ? null : data; },
+
   // AI, through the tcg-ai function that holds the key. Throws {code}.
   async ask(body, signal) {
     const { data: { session } } = await sb.auth.getSession();
