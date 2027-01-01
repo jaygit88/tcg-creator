@@ -1,8 +1,9 @@
 // End-to-end check of the page, using the real Supabase library against a stand-in server. Needs Playwright.
-//   OUT=some/folder [PHOTO=drawing.jpg] node test/smoke.js
+//   OUT=some/folder [PHOTO=drawing.jpg] node test/smoke.js           (cards, pictures, AI, printing)
+//   OUT=some/folder node test/smoke.js collections                    (the two can run side by side)
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..'), out = process.env.OUT || '.';
-const SB = 'https://fflrvzqaogrbqqyqkcdd.supabase.co', rows = new Map(), blobs = new Map(), dropped = [], asked = [];
+const SB = 'https://fflrvzqaogrbqqyqkcdd.supabase.co', rows = new Map(), groups = new Map(), blobs = new Map(), dropped = [], asked = [];
 let member = true, aiError = '';
 const server = http.createServer((q, r) => {
   const u = q.url.split('?')[0], f = path.join(root, u === '/' ? 'index.html' : u);
@@ -22,7 +23,13 @@ async function fake(route) {
   if (p === '/auth/v1/logout') return route.fulfill({ status: 204, headers: h });
   assert.equal(q.headers().authorization, 'Bearer ' + token, 'must be signed in: ' + p);
   if (p === '/rest/v1/rpc/tcg_is_member') return json(member);
+  if (p === '/rest/v1/tcg_collections') {
+    if (m === 'GET') return json([...groups.values()]);
+    if (m === 'POST') { const d = q.postDataJSON(); groups.set(d.id, d); return route.fulfill({ status: 201, headers: h }); }
+    if (m === 'DELETE') { const id = u.searchParams.get('id').slice(3); groups.delete(id); for (const r of rows.values()) if (r.collection === id) r.collection = null; return route.fulfill({ status: 204, headers: h }); }
+  }
   if (p === '/rest/v1/tcg_cards') {
+    if (m === 'PATCH') { for (const i of u.searchParams.get('id').slice(4, -1).split(',')) Object.assign(rows.get(i), q.postDataJSON()); return route.fulfill({ status: 204, headers: h }); }
     if (m === 'GET') return json([...rows.values()]);
     if (m === 'POST') { const d = q.postDataJSON(); rows.set(d.id, d); return route.fulfill({ status: 201, headers: h }); }
     if (m === 'DELETE') { rows.delete(u.searchParams.get('id').slice(3)); return route.fulfill({ status: 204, headers: h }); }
@@ -43,18 +50,54 @@ async function fake(route) {
   }
   throw new Error('unexpected request ' + m + ' ' + p);
 }
+async function collections(go, signIn) {
+  const card = (n, name) => { const id = `00000000-0000-4000-8000-00000000000${n}`; rows.set(id, { id, name, type1: 'Fire', type2: '', rarity: '', atk: '', def: '', ability: '', idea: '', pic: '', collection: null, created_at: n, updated_at: n }); return id; };
+  const [a, c] = [card(1, 'Ash'), card(2, 'Coal')]; card(3, 'Ember');
+  const p = await go({ viewport: { width: 380, height: 780 }, hasTouch: true });
+  await signIn(p); await p.waitForSelector('#grid li');
+  const names = () => p.locator('#grid .open').evaluateAll(l => l.map(e => e.getAttribute('aria-label').slice(5)).join());
+  const chip = t => p.locator('#groups').getByRole('button', { name: t, exact: true });
+  // Pick two and move them to a new collection
+  await p.check('[aria-label="Pick Ash to print"]'); await p.check('[aria-label="Pick Coal to print"]'); await p.click('#to-move'); await p.getByRole('button', { name: 'New collection' }).last().click();
+  await p.fill('#group-name', 'Monsters'); await p.screenshot({ path: out + '/c1-name.png' }); await p.keyboard.press('Enter'); await p.waitForFunction(() => /2 cards moved to Monsters/.test(document.getElementById('toast').textContent));
+  const g = [...groups.keys()][0]; assert.equal(rows.get(a).collection, g); assert.equal(rows.get(c).collection, g);
+  assert.equal(await names(), 'Ember,Coal,Ash'); await chip('Monsters').click(); assert.equal(await names(), 'Coal,Ash');
+  // A card made here belongs here, and can be changed from the card itself
+  await p.click('#new'); assert.equal(await p.inputValue('#f-collection'), g);
+  await p.selectOption('#f-collection', ''); await p.click('#back'); await p.waitForSelector('#library:not([hidden])'); assert.equal(rows.size, 3, 'an empty card is not saved');
+  await p.click('#new'); await p.fill('#f-name', 'Flare'); await p.waitForFunction(() => document.getElementById('saved').textContent === 'Saved'); await p.screenshot({ path: out + '/c2-edit.png', fullPage: true });
+  assert.equal([...rows.values()].find(r => r.name === 'Flare').collection, g);
+  await p.click('#back'); await p.waitForSelector('#library:not([hidden])'); assert.equal(await names(), 'Flare,Coal,Ash'); await p.screenshot({ path: out + '/c3-library.png' });
+  // Empty collection, rename, cancel
+  await chip('New collection').click(); await p.fill('#group-name', 'Robots'); await p.click('#group-form button:last-child'); await p.waitForSelector('#no-match:not([hidden])'); assert.match(await p.textContent('#no-match'), /Nothing in this collection/);
+  await chip('Edit').click(); await p.fill('#group-name', 'Robot wars'); await p.keyboard.press('Enter'); await chip('Robot wars').waitFor(); assert.equal(groups.size, 2);
+  await chip('New collection').click(); await p.keyboard.press('Escape'); assert.equal(groups.size, 2);
+  // Deleting keeps the cards, and undo puts everything back
+  await chip('Monsters').click(); await chip('Edit').click(); await p.click('#group-delete'); await p.waitForFunction(() => /Deleted Monsters/.test(document.getElementById('toast').textContent));
+  assert.equal(rows.size, 4); assert.equal(rows.get(a).collection, null); assert.equal(await names(), 'Flare,Ember,Coal,Ash');
+  await p.click('#toast button'); await chip('Monsters').waitFor(); await p.waitForTimeout(300); assert.equal(rows.get(a).collection, g);
+  // Take one out again
+  await p.check('[aria-label="Pick Ash to print"]'); await p.click('#to-move'); await p.screenshot({ path: out + '/c4-move.png' }); await p.getByRole('button', { name: 'No collection' }).click(); await p.waitForFunction(() => /taken out/.test(document.getElementById('toast').textContent)); assert.equal(rows.get(a).collection, null);
+  // Deleted on another device while one of its cards is open: the card still saves
+  await p.click('[aria-label="Open Coal"]'); groups.delete(g); for (const r of rows.values()) if (r.collection === g) r.collection = null;
+  await p.evaluate(() => dispatchEvent(new Event('online'))); await p.waitForFunction(() => document.getElementById('f-collection').value === '');
+  await p.fill('#f-atk', '5'); await p.waitForFunction(() => document.getElementById('saved').textContent === 'Saved'); assert.equal(rows.get(c).collection, null);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 380), 'sideways scroll');
+}
 (async () => {
-  await new Promise(r => server.listen(8123, r));
+  const only = process.argv[2] === 'collections', port = only ? 8124 : 8123;
+  await new Promise(r => server.listen(port, r));
   const b = await chromium.launch(), errors = [];
   const go = async o => {
     const p = await (await b.newContext(o)).newPage();
     p.on('pageerror', e => errors.push(e.stack)); p.on('console', m => m.type() === 'error' && !/Failed to load|ERR_|WebSocket/.test(m.text()) && errors.push(m.text()));
     await p.route(SB + '/**', r => fake(r).catch(e => { errors.push(e.stack); r.abort().catch(() => {}); }));
-    await p.goto('http://localhost:8123/');
+    await p.goto(`http://localhost:${port}/`);
     return p;
   };
-  const p = await go({ viewport: { width: 1100, height: 850 } }), docs = async () => [...rows];
   const signIn = async (p, word = 'right') => { await p.fill('#login-email', user.email); await p.fill('#login-password', word); await p.click('#login-go'); };
+  if (only) { await collections(go, signIn); assert.deepEqual(errors, []); console.log('collections good'); await b.close(); return server.close(); }
+  const p = await go({ viewport: { width: 1100, height: 850 } }), docs = async () => [...rows];
   await p.waitForSelector('#login:not([hidden])'); await p.waitForTimeout(400); await p.screenshot({ path: out + '/0-login.png' });
   await signIn(p, 'wrong'); await p.waitForFunction(() => /isn't right/.test(document.getElementById('login-note').textContent));
   member = false; await signIn(p); await p.waitForFunction(() => /hasn't been added/.test(document.getElementById('login-note').textContent));
@@ -93,10 +136,13 @@ async function fake(route) {
   await p.waitForFunction(() => document.getElementById('f-ability').value.startsWith('Heals 10'));
   assert.equal(await p.inputValue('#f-name'), 'Mine');
   assert.ok(!asked[0].keys.includes('name')); assert.equal(asked[0].known.name, 'Mine');
-  await p.click('#ai-pic'); await p.waitForTimeout(300); await p.click('#making-stop'); await p.waitForSelector('#making', { state: 'hidden' }); assert.equal((await docs()).find(x => x[1].name === 'Mine')[1].pic, '');
-  await p.click('#ai-pic'); await p.waitForTimeout(400); await p.screenshot({ path: out + '/4-making.png' });
+  await p.click('#ai-pic'); await p.waitForTimeout(300); await p.screenshot({ path: out + '/11-style.png' }); await p.keyboard.press('Escape'); await p.waitForTimeout(100); assert.equal(asked.length, 1, 'cancelling must not ask the AI');
+  await p.click('#ai-pic'); await p.click('#style-colour'); await p.waitForTimeout(300); await p.click('#making-stop'); await p.waitForSelector('#making', { state: 'hidden' }); assert.equal((await docs()).find(x => x[1].name === 'Mine')[1].pic, '');
+  await p.click('#ai-pic'); await p.click('#style-sketch'); await p.waitForTimeout(400); await p.screenshot({ path: out + '/4-making.png' });
   await p.waitForSelector('#making', { state: 'hidden' }); await p.waitForTimeout(1500);
   assert.equal((await docs()).find(x => x[1].name === 'Mine')[1].pic.length, 40);
+  assert.deepEqual(asked.slice(1).map(a => a.style), ['colour', 'sketch']);
+  assert.ok(await p.evaluate(() => { const d = document.getElementById('card').getContext('2d').getImageData(100, 250, 800, 500).data; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[i + 1]) + Math.abs(d[i] - d[i + 2]) > 6) return false; return true; }), 'a sketch has no colour');
   aiError = 'daily_limit'; await p.click('[data-ai=ability]'); await p.waitForFunction(() => /More tomorrow/.test(document.getElementById('toast').textContent)); aiError = '';
 
   // Copy shares the picture; deleting the copy must not delete it

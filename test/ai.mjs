@@ -18,6 +18,10 @@ assert.equal(await r.text(), 'jpegbytes'); assert.equal(r.headers.get('content-t
 assert.equal(sent[0].auth, 'Bearer me'); assert.equal(sent[1].auth, 'Bearer k');
 assert.match(sent[1].body.prompt, /fire ghost/); assert.doesNotMatch(sent[1].body.prompt, /junk/);
 
+assert.match(sent[1].body.prompt, /richly coloured/);
+await call({ action: 'picture', about: { name: 'a' }, style: 'sketch' });
+assert.match(sent[1].body.prompt, /colouring-in page/); assert.doesNotMatch(sent[1].body.prompt, /richly coloured/);
+
 reply = () => Response.json({ output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text: '{"name":"Zib"}' }] }] });
 r = await call({ action: 'ideas', keys: ['name', 'evil'], idea: 'x' });
 assert.deepEqual(await r.json(), { name: 'Zib' }); assert.deepEqual(sent[1].body.text.format.schema.required, ['name']);

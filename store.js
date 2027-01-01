@@ -3,7 +3,7 @@ const BUCKET = 'tcg-pictures', NUMS = { createdAt: 'created_at', updatedAt: 'upd
 const sb = supabase.createClient(CONFIG.url, CONFIG.key, { auth: { storageKey: 'tcg-creator' } });
 
 const store = {
-  cards: new Map(), pics: new Map(), writes: 0, loading: null, live: null,
+  cards: new Map(), collections: [], pics: new Map(), writes: 0, loading: null, live: null,
 
   // onWho(state) gets 'out', 'stranger' (signed in but not on the list) or 'in'.
   async start(onWho, onCards, onProblem) {
@@ -17,7 +17,7 @@ const store = {
   async enter(session) {
     this.member = false;
     if (!session) {
-      this.cards.clear(); this.pics.clear();
+      this.cards.clear(); this.collections = []; this.pics.clear();
       if (this.live) { sb.removeChannel(this.live); this.live = null; }
       return this.onWho('out');
     }
@@ -28,7 +28,8 @@ const store = {
     this.onWho('in');
     await this.load();
     let due;
-    this.live ??= sb.channel('tcg-cards').on('postgres_changes', { event: '*', schema: 'public', table: 'tcg_cards' }, () => { clearTimeout(due); due = setTimeout(() => this.load(), 300); }).subscribe();
+    const soon = () => { clearTimeout(due); due = setTimeout(() => this.load(), 300); }, on = table => ({ event: '*', schema: 'public', table });
+    this.live ??= sb.channel('tcg-cards').on('postgres_changes', on('tcg_cards'), soon).on('postgres_changes', on('tcg_collections'), soon).subscribe();
   },
   async signIn(email, password) {
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
@@ -42,11 +43,12 @@ const store = {
     if (this.loading) return this.loading;
     this.loading = (async () => {
       for (;;) {
-        const at = this.writes, { data, error } = await sb.from('tcg_cards').select('*');
-        if (error) return this.onProblem("Your cards can't be reached right now. Check the internet.");
+        const at = this.writes, [{ data, error }, groups] = await Promise.all([sb.from('tcg_cards').select('*'), sb.from('tcg_collections').select('*').order('created_at')]);
+        if (error || groups.error) return this.onProblem("Your cards can't be reached right now. Check the internet.");
         if (at !== this.writes) continue; // something was saved meanwhile, so this copy may be old
         this.onProblem('');
-        this.cards = new Map(data.map(({ created_at, updated_at, ...c }) => [c.id, { ...c, createdAt: created_at, updatedAt: updated_at }]));
+        this.collections = groups.data;
+        this.cards = new Map(data.map(({ created_at, updated_at, ...c }) => [c.id, { ...c, collection: c.collection ?? '', createdAt: created_at, updatedAt: updated_at }]));
         return this.tell();
       }
     })().finally(() => this.loading = null);
@@ -56,20 +58,41 @@ const store = {
 
   newId: () => crypto.randomUUID(),
   async save(id, body) {
-    this.writes++;
     const row = { id };
     for (const [k, v] of Object.entries(body)) row[NUMS[k] ?? k] = v;
-    const { error } = await sb.from('tcg_cards').upsert(row);
-    this.writes++;
-    if (error) throw error;
+    row.collection ||= null;
+    await this.write(sb.from('tcg_cards').upsert(row));
     this.cards.set(id, { id, ...body }); this.tell();
   },
   async remove(id) {
+    await this.write(sb.from('tcg_cards').delete().eq('id', id));
+    this.cards.delete(id); this.tell();
+  },
+
+  // Collections. Deleting one leaves its cards in no collection.
+  async saveCollection(c) {
+    await this.write(sb.from('tcg_collections').upsert(c));
+    const i = this.collections.findIndex(x => x.id === c.id);
+    i < 0 ? this.collections.push(c) : this.collections[i] = c;
+    this.tell();
+  },
+  async removeCollection(id) {
+    await this.write(sb.from('tcg_collections').delete().eq('id', id));
+    this.collections = this.collections.filter(c => c.id !== id);
+    for (const c of this.cards.values()) if (c.collection === id) c.collection = '';
+    this.tell();
+  },
+  async move(ids, collection) {
+    const updated_at = Date.now();
+    await this.write(sb.from('tcg_cards').update({ collection: collection || null, updated_at }).in('id', ids));
+    for (const i of ids) if (this.cards.has(i)) Object.assign(this.cards.get(i), { collection, updatedAt: updated_at });
+    this.tell();
+  },
+  async write(request) {
     this.writes++;
-    const { error } = await sb.from('tcg_cards').delete().eq('id', id);
+    const { error } = await request;
     this.writes++;
     if (error) throw error;
-    this.cards.delete(id); this.tell();
   },
 
   // Pictures: upload a canvas, get back a file name to keep on the card.

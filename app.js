@@ -1,11 +1,12 @@
 {
   let cards = [], loaded = false, view = 'login';
   let card = null, id = null, dirty = false, saving = null, picking = null, timer = 0, oldPics = new Set();
+  let groups = [], group = ''; // collections, and the one being looked at ('' is all cards)
   let picks = new Set(), counts = new Map(), blanks = 0, printFrom = 'library';
   const thumbs = new Map();
-  const TEXT = ['idea', 'name', 'type1', 'type2', 'atk', 'def', 'ability', 'rarity'];
+  const TEXT = ['idea', 'name', 'type1', 'type2', 'atk', 'def', 'ability', 'rarity', 'collection'];
 
-  const body = c => Object.fromEntries(FIELDS.map(f => [f, String(c[f] ?? '')]));
+  const body = c => Object.fromEntries([...FIELDS, 'collection'].map(f => [f, String(c[f] ?? '')]));
   const isEmpty = c => FIELDS.every(f => !c[f]);
   const title = c => c.name || 'No name yet';
 
@@ -53,7 +54,7 @@
   // ---------- library ----------
   function matches(c) {
     const q = $('search').value.trim().toLowerCase(), t = $('filter-type').value;
-    return (!q || [c.name, c.ability].some(s => String(s).toLowerCase().includes(q))) && (!t || c.type1 === t || c.type2 === t);
+    return (!group || c.collection === group) && (!q || [c.name, c.ability].some(s => String(s).toLowerCase().includes(q))) && (!t || c.type1 === t || c.type2 === t);
   }
   function thumb(c) {
     const key = JSON.stringify(body(c));
@@ -91,15 +92,99 @@
     $('loading').hidden = true;
     $('empty').hidden = cards.length > 0;
     $('filters').hidden = !cards.length;
+    $('groups').hidden = !cards.length && !groups.length;
     $('no-match').hidden = !cards.length || shown.length > 0;
+    $('no-match').textContent = group && !cards.some(c => c.collection === group) ? 'Nothing in this collection yet. Press New card, or go to All cards, tick some and press Move.' : 'No cards match that.';
+    chips();
     for (const k of thumbs.keys()) if (!cards.some(c => c.id === k)) thumbs.delete(k);
     const want = shown.map(thumb), grid = $('grid');
     if (want.length !== grid.children.length || want.some((li, i) => li !== grid.children[i])) grid.replaceChildren(...want);
     bar();
   }
 
+  // ---------- collections ----------
+  function chips() {
+    const chip = (text, on, click, icon) => {
+      const b = document.createElement('button');
+      b.className = 'chip'; b.textContent = text; b.onclick = click;
+      if (icon) b.dataset.icon = icon; else b.setAttribute('aria-pressed', on);
+      return b;
+    };
+    const go = to => () => { group = to; library(); };
+    const at = $('groups').contains(document.activeElement) && document.activeElement.textContent;
+    $('groups').replaceChildren(chip('All cards', !group, go('')), ...groups.flatMap(g => [chip(g.name, group === g.id, go(g.id)), ...(group === g.id ? [chip('Edit', false, editGroup, 'edit')] : [])]),
+      chip('New collection', false, async () => { const g = await newGroup(); if (g) { group = g; library(); } }, 'create_new_folder'));
+    if (at) [...$('groups').children].find(b => b.textContent === at)?.focus();
+  }
+  // Asks for a name. Resolves to the name, 'delete' as {gone: true}, or null if cancelled.
+  function askName(old) {
+    const d = $('name-group'), input = $('group-name');
+    $('group-title').textContent = old ? 'Edit collection' : 'New collection';
+    input.value = old ?? ''; $('group-delete').hidden = $('group-note').hidden = old === undefined;
+    d.showModal(); input.select();
+    return new Promise(done => {
+      const end = v => { d.onclose = null; d.close(); done(v); };
+      $('group-form').onsubmit = e => { e.preventDefault(); const name = input.value.trim(); if (name) end({ name }); };
+      $('group-cancel').onclick = () => end(null);
+      $('group-delete').onclick = () => end({ gone: true });
+      d.onclose = () => done(null);
+    });
+  }
+  async function newGroup() {
+    const got = await askName();
+    if (!got) return null;
+    const g = { id: store.newId(), name: got.name, created_at: Date.now() };
+    try { await store.saveCollection(g); return g.id; }
+    catch { toast("The collection didn't save. Check the internet and try again."); return null; }
+  }
+  async function editGroup() {
+    const g = groups.find(g => g.id === group), got = g && await askName(g.name);
+    if (!got) return;
+    try {
+      if (!got.gone) return await store.saveCollection({ ...g, name: got.name });
+      const inside = cards.filter(c => c.collection === g.id).map(c => c.id);
+      await store.removeCollection(g.id);
+      toast(`Deleted ${g.name}. Its cards are in All cards.`, async () => {
+        try { await store.saveCollection(g); if (inside.length) await store.move(inside, g.id); } catch { toast("The collection couldn't be brought back."); }
+      });
+    } catch { toast("That didn't save. Check the internet and try again."); }
+  }
+  async function movePicks() {
+    const d = $('move-to'), ids = [...picks];
+    let to = await new Promise(done => {
+      const end = v => { d.onclose = null; d.close(); done(v); };
+      const item = (text, icon, v) => { const b = document.createElement('button'); b.className = 'text'; b.dataset.icon = icon; b.textContent = text; b.onclick = () => end(v); return b; };
+      $('move-list').replaceChildren(...groups.map(g => item(g.name, 'folder', g.id)), item('New collection', 'create_new_folder', 'new'),
+        ...(groups.length ? [item('No collection', 'close', '')] : []));
+      $('move-cancel').onclick = () => end(null);
+      d.onclose = () => done(null);
+      d.showModal();
+    });
+    if (to === 'new') to = await newGroup();
+    if (to === null) return;
+    try {
+      await store.move(ids, to);
+      picks.clear(); library();
+      const where = groups.find(g => g.id === to)?.name;
+      toast(`${ids.length === 1 ? '1 card' : ids.length + ' cards'} ${where ? 'moved to ' + where : 'taken out'}.`);
+    } catch { toast("The cards weren't moved. Check the internet and try again."); }
+  }
+  function groupChoices() {
+    const el = $('f-collection'), key = JSON.stringify(groups);
+    el.parentElement.hidden = !groups.length;
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    el.replaceChildren(new Option('None', ''), ...groups.map(g => new Option(g.name, g.id)));
+    if (card) el.value = card.collection ?? '';
+  }
+
   function onCards(list) {
     loaded = true;
+    groups = [...store.collections];
+    const known = i => groups.some(g => g.id === i);
+    if (!known(group)) group = '';
+    if (card?.collection && !known(card.collection)) card.collection = ''; // deleted on another device
+    groupChoices();
     cards = list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     picks = new Set([...picks].filter(p => cards.some(c => c.id === p)));
     library();
@@ -110,7 +195,7 @@
 
   // ---------- editor ----------
   function edit(c) {
-    card = c ? { ...blankCard(), ...c } : { ...blankCard(), createdAt: Date.now() };
+    card = c ? { ...blankCard(), ...c } : { ...blankCard(), collection: group, createdAt: Date.now() };
     id = c?.id ?? null; dirty = false; oldPics = new Set();
     $('saved').textContent = '';
     fields(); open('editor'); paint();
@@ -128,9 +213,10 @@
     if (c === card) drawCard(x, c, p);
   }
   function changed() {
-    dirty = true;
-    if (!id && !isEmpty(card)) id = store.newId();
     fields(); paint();
+    if (!id && isEmpty(card)) return; // nothing worth saving yet
+    dirty = true;
+    if (!id) { id = store.newId(); fields(); }
     $('saved').textContent = 'Saving…';
     clearTimeout(timer);
     timer = setTimeout(flush, 700);
@@ -146,7 +232,7 @@
     saving = store.save(id, data);
     try { await saving; if (into === card && !dirty) $('saved').textContent = 'Saved'; }
     catch (e) {
-      if (into === card) { dirty = true; $('saved').textContent = 'Not saved yet'; timer = setTimeout(flush, 6000); }
+      if (into === card) { dirty = true; $('saved').textContent = 'Not saved yet'; timer = setTimeout(flush, 6000); store.load(); }
     } finally { saving = null; }
   }
   async function leave() {
@@ -212,9 +298,11 @@
   async function generatePic() {
     if (!card.idea && !card.name && !card.type1) return toast('Say what it looks like in the idea box first.');
     const on = card, about = Object.fromEntries(['idea', 'name', 'type1', 'type2', 'ability', 'rarity'].filter(k => card[k]).map(k => [k, card[k]]));
+    const style = await making.choose();
+    if (!style) return;
     try {
-      const canvas = await making.open(about);
-      if (on === card) await setPic(canvas, 'Here’s your picture. Press Draw picture to add to it.');
+      const canvas = await making.open(about, style);
+      if (on === card) await setPic(canvas, style === 'sketch' ? 'Here’s your sketch. Press Draw picture to colour it, or print it.' : 'Here’s your picture. Press Draw picture to add to it.');
     } catch (e) { const w = whyNot(e); if (w) toast(w); }
   }
 
@@ -341,6 +429,7 @@
     library();
   };
   $('clear-picks').onclick = () => { picks.clear(); library(); };
+  $('to-move').onclick = movePicks;
   $('to-print').onclick = () => openPrint(cards.filter(c => picks.has(c.id)).map(c => c.id), 'library');
   $('print-one').onclick = async () => {
     if (!id) return openPrint([], 'editor');
@@ -365,8 +454,8 @@
   function who(state) {
     if (state === 'in') { if (view === 'login') show('library'); return; }
     clearTimeout(timer);
-    cards = []; loaded = false; card = null; id = null; dirty = false; picks.clear(); thumbs.clear();
-    $('grid').replaceChildren(); $('loading').hidden = false; $('empty').hidden = true;
+    cards = []; groups = []; group = ''; loaded = false; card = null; id = null; dirty = false; picks.clear(); thumbs.clear();
+    $('grid').replaceChildren(); $('loading').hidden = false; $('empty').hidden = $('groups').hidden = true;
     document.querySelectorAll('dialog[open]').forEach(d => d.close());
     $('login-note').textContent = state === 'stranger' ? "This login hasn't been added to TCG Creator yet." : '';
     show('login'); bar();

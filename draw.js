@@ -196,23 +196,43 @@ function cleanPaper(x, left, top, W, H) {
   x.putImageData(img, left, top);
 }
 
+// Makes a sketch pure black on white, so it prints cleanly and the Fill tool reaches the lines.
+function inkOnly(x) {
+  const img = x.getImageData(0, 0, PIC.w, PIC.h), d = img.data;
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = Math.max(0, Math.min(255, (d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11 - 70) * 2.2));
+  x.putImageData(img, 0, 0);
+}
+
 // The AI picture: waits for it, with a Stop button, then trims it to the shape of the picture box.
 const making = {
   setup() {
     $('making-stop').onclick = () => this.ctl?.abort();
     $('making').oncancel = e => { e.preventDefault(); this.ctl?.abort(); };
   },
-  async open(about) {
+  // Asks which style first. Resolves to null if cancelled.
+  choose() {
+    const d = $('style');
+    d.showModal();
+    return new Promise(done => {
+      const pick = style => { d.onclose = null; d.close(); done(style); };
+      $('style-colour').onclick = () => pick('colour');
+      $('style-sketch').onclick = () => pick('sketch');
+      $('style-cancel').onclick = () => pick(null);
+      d.onclose = () => done(null); // Escape or the back gesture
+    });
+  },
+  async open(about, style) {
     this.ctl = new AbortController();
     $('making').showModal();
     try {
-      const img = await loadImage(await store.ask({ action: 'picture', about }, this.ctl.signal));
+      const img = await loadImage(await store.ask({ action: 'picture', about, style }, this.ctl.signal));
       const c = document.createElement('canvas'), k = Math.max(PIC.w / img.naturalWidth, PIC.h / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
       c.width = PIC.w; c.height = PIC.h;
       const x = c.getContext('2d');
       x.imageSmoothingQuality = 'high';
       x.drawImage(img, (PIC.w - w) / 2, (PIC.h - h) / 2, w, h);
       URL.revokeObjectURL(img.src);
+      if (style === 'sketch') inkOnly(x);
       return c;
     } finally { $('making').close(); }
   },

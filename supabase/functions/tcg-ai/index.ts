@@ -13,7 +13,6 @@ const FIELDS: Record<string, unknown> = {
   rarity: { type: 'string', enum: RARITIES },
   atk: { type: 'integer', description: 'Attack, a multiple of 10 from 10 to 200, higher for rarer cards' },
   def: { type: 'integer', description: 'Defense, a multiple of 10 from 10 to 200' },
-  move: { type: 'string', description: 'The name of its attack move, two or three words' },
   ability: { type: 'string', description: 'Its special ability as one short, clear game rule, at most 70 characters, such as "+20 damage to Fire types"' },
 };
 const clip = (v: unknown, n: number) => String(v ?? '').slice(0, n);
@@ -49,12 +48,17 @@ async function ideas(q: Record<string, unknown>) {
   return Response.json(JSON.parse(text), { headers: cors });
 }
 
+const STYLES: Record<string, string> = {
+  colour: `Artwork for a monster-battling trading card, in a dynamic, richly coloured fantasy illustration style: dramatic lighting, detailed textures, a powerful action pose, glowing elemental effects and a background scene that suits the creature's type.`,
+  sketch: `A black and white colouring-in page for a child, showing a monster from a trading card game in a powerful action pose. Clean, bold black ink outlines on a pure white background. Line art only: no colour, no grey, no shading, no hatching and no solid black areas. Every shape is a closed outline with plenty of white space inside, big enough to colour with pencils when printed 6 cm wide. Show fire, water, leaves or other elemental effects as simple outlines, with only a few simple outlined background shapes.`,
+};
+
 async function picture(q: Record<string, unknown>) {
   const about = known(q.about);
   if (!Object.keys(about).length) throw 'bad_request';
   const out = await openai('images/generations', {
     model: env('TCG_IMAGE_MODEL', 'gpt-image-2.6-flare'), n: 1, size: '1536x1024', quality: env('TCG_IMAGE_QUALITY', 'medium'), output_format: 'jpeg',
-    prompt: `Artwork for a monster-battling trading card, in a dynamic, richly coloured fantasy illustration style: dramatic lighting, detailed textures, a powerful action pose, glowing elemental effects and a background scene that suits the creature's type.
+    prompt: `${q.style === 'sketch' ? STYLES.sketch : STYLES.colour}
 
 One original creature, not a copy of any existing character or franchise. It is large and in the centre, with its whole body in the middle three quarters of the picture, because the left and right edges get trimmed. Exciting and cool but suitable for a primary school child: no blood, gore or real people.
 
